@@ -1,0 +1,6 @@
+{
+  "name": "ClearAir AI",
+  "description": "Environmental intelligence, deterministic AQI interpretation, grounded AI guidance, indoor air strategies, and lower-emission travel planning.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
