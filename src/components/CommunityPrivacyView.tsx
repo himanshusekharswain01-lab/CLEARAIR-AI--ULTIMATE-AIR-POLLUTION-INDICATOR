@@ -29,6 +29,7 @@ export function CommunityPrivacyView({
   const [areaLabel, setAreaLabel] = useState('');
   const [body, setBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [confirmResetStep, setConfirmResetStep] = useState(false);
 
   const loadPosts = async () => {
     setLoading(true);
@@ -95,7 +96,6 @@ export function CommunityPrivacyView({
 
   return (
     <div className="space-y-8">
-      {/* Community Platform */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl p-6 space-y-4">
           <div>
@@ -122,7 +122,7 @@ export function CommunityPrivacyView({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g., Weekend neighborhood tree-watering & clean commute walk"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-visible:outline-2 focus-visible:outline-teal-600"
               />
             </div>
 
@@ -135,7 +135,7 @@ export function CommunityPrivacyView({
                   id="post-category"
                   value={category}
                   onChange={(e) => setCategory(e.target.value as CommunityPost['category'])}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-visible:outline-2 focus-visible:outline-teal-600"
                 >
                   <option value="local_observation">Local Observation</option>
                   <option value="clean_air_initiative">Clean-Air Initiative</option>
@@ -156,15 +156,20 @@ export function CommunityPrivacyView({
                   value={areaLabel}
                   onChange={(e) => setAreaLabel(e.target.value)}
                   placeholder="e.g., North District"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-visible:outline-2 focus-visible:outline-teal-600"
                 />
               </div>
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="post-body" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Details
-              </label>
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="post-body" className="font-medium text-slate-700 dark:text-slate-300">
+                  Details
+                </label>
+                <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {body.length}/600
+                </span>
+              </div>
               <textarea
                 id="post-body"
                 required
@@ -174,7 +179,7 @@ export function CommunityPrivacyView({
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 placeholder="Describe the observation or clean-air initiative clearly without personal contact info."
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 focus-visible:outline-2 focus-visible:outline-teal-600"
               />
             </div>
 
@@ -192,7 +197,7 @@ export function CommunityPrivacyView({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full px-4 py-2.5 text-sm font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-60"
+              className="w-full px-4 py-2.5 min-h-[44px] text-sm font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-teal-600"
             >
               {submitting ? 'Publishing...' : 'Post Community Update'}
             </button>
@@ -200,7 +205,7 @@ export function CommunityPrivacyView({
         </div>
 
         <div className="lg:col-span-7 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl p-6 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               Recent Initiatives &amp; Observations
             </h2>
@@ -210,7 +215,9 @@ export function CommunityPrivacyView({
           </div>
 
           {loading ? (
-            <p className="text-sm text-slate-500 dark:text-slate-400">Loading community board...</p>
+            <p aria-live="polite" className="text-sm text-slate-500 dark:text-slate-400">
+              Loading community board...
+            </p>
           ) : posts.length === 0 ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">No active community posts.</p>
           ) : (
@@ -233,7 +240,7 @@ export function CommunityPrivacyView({
                     <button
                       type="button"
                       onClick={() => handleReport(post.id)}
-                      className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-amber-700 dark:hover:text-amber-400"
+                      className="inline-flex items-center gap-1 py-1.5 px-2 min-h-[36px] text-xs text-slate-500 hover:text-amber-700 dark:hover:text-amber-400 rounded focus-visible:outline-2 focus-visible:outline-teal-600"
                     >
                       <Flag className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Report ({post.reportCount})</span>
@@ -242,7 +249,7 @@ export function CommunityPrivacyView({
                       <button
                         type="button"
                         onClick={() => handleDeletePost(post.id)}
-                        className="inline-flex items-center gap-1 text-xs text-red-700 dark:text-red-400 hover:underline"
+                        className="inline-flex items-center gap-1 py-1.5 px-2 min-h-[36px] text-xs text-red-700 dark:text-red-400 hover:underline rounded focus-visible:outline-2 focus-visible:outline-teal-600"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Delete My Post</span>
@@ -256,7 +263,6 @@ export function CommunityPrivacyView({
         </div>
       </section>
 
-      {/* Privacy & Data Minimization Controls */}
       <section className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl p-6 space-y-4">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <Lock className="w-4 h-4 text-teal-700 dark:text-teal-400" aria-hidden="true" />
@@ -279,22 +285,45 @@ export function CommunityPrivacyView({
                 <button
                   type="button"
                   onClick={onRevokeGeolocation}
-                  className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-teal-600"
                 >
                   Revoke Device Location
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  onDeleteAllLocalData();
-                  setStatusMsg('All locally stored preferences, sustainability logs, and session tokens have been cleared.');
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50"
-              >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Delete All Local Data &amp; Reset</span>
-              </button>
+
+              {!confirmResetStep ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetStep(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 focus-visible:outline-2 focus-visible:outline-teal-600"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Delete All Local Data &amp; Reset</span>
+                </button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteAllLocalData();
+                      setConfirmResetStep(false);
+                      setStatusMsg(
+                        'All locally stored preferences, sustainability logs, and session tokens have been cleared.'
+                      );
+                    }}
+                    className="px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg bg-red-700 text-white hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-teal-600"
+                  >
+                    Confirm Permanent Deletion
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetStep(false)}
+                    className="px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-teal-600"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

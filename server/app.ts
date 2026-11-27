@@ -8,16 +8,17 @@ import {
   PlacesGroundingRequestSchema,
   ReportPostSchema,
 } from '../src/domain/validation.ts';
-import { AiServiceError, geminiAiService } from './ai/geminiService.ts';
+import { AiServiceError, geminiAiService, type AiProvider } from './ai/geminiService.ts';
 import {
-  getEnvironmentalSnapshot,
-  searchLocations,
+  openMeteoEnvironmentalProvider,
+  type EnvironmentalProvider,
 } from './providers/environmentalProvider.ts';
 import {
   createAnonymousSessionId,
   createRateLimiter,
   securityHeadersMiddleware,
   verifyAnonymousSessionToken,
+  verifySameOriginWriteMiddleware,
 } from './security.ts';
 import {
   createCommunityPost,
@@ -26,44 +27,59 @@ import {
   reportCommunityPost,
 } from './store/localStore.ts';
 
+export interface AppDependencies {
+  aiProvider?: AiProvider;
+  environmentalProvider?: EnvironmentalProvider;
+  rateLimits?: {
+    generalMax?: number;
+    aiMax?: number;
+    communityWriteMax?: number;
+  };
+}
+
 function extractSessionId(req: Request): string | null {
   const headerToken = req.headers['x-clearair-session'];
   const token = typeof headerToken === 'string' ? headerToken : undefined;
   return verifyAnonymousSessionToken(token);
 }
 
-export function createApp(): Express {
+export function createApp(deps?: AppDependencies): Express {
+  const aiProvider = deps?.aiProvider ?? geminiAiService;
+  const envProvider = deps?.environmentalProvider ?? openMeteoEnvironmentalProvider;
+
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
   app.use(securityHeadersMiddleware);
+  app.use(verifySameOriginWriteMiddleware);
   app.use(express.json({ limit: '64kb' }));
 
   const generalLimiter = createRateLimiter({
     windowMs: 60_000,
-    maxRequests: 90,
+    maxRequests: deps?.rateLimits?.generalMax ?? 90,
     name: 'general',
   });
   const aiLimiter = createRateLimiter({
     windowMs: 60_000,
-    maxRequests: 15,
+    maxRequests: deps?.rateLimits?.aiMax ?? 15,
     name: 'ai',
   });
   const communityWriteLimiter = createRateLimiter({
     windowMs: 60_000,
-    maxRequests: 8,
+    maxRequests: deps?.rateLimits?.communityWriteMax ?? 8,
     name: 'community_write',
   });
 
   app.use('/api', generalLimiter);
 
   app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       status: 'ok',
       timestamp: new Date().toISOString(),
       capabilities: {
-        geminiConfigured: geminiAiService.isConfigured(),
+        geminiConfigured: aiProvider.isConfigured(),
         openAqConfigured: Boolean(process.env.OPENAQ_API_KEY?.trim()),
         environmentalProvider: 'Open-Meteo Air Quality & Weather',
       },
@@ -71,6 +87,7 @@ export function createApp(): Express {
   });
 
   app.post('/api/session/anonymous', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     const token = createAnonymousSessionId();
     res.json({ sessionToken: token });
   });
@@ -85,7 +102,8 @@ export function createApp(): Express {
         });
         return;
       }
-      const results = await searchLocations(parsed.data.q);
+      const results = await envProvider.searchLocations(parsed.data.q);
+      res.setHeader('Cache-Control', 'public, max-age=600');
       res.json({ results });
     } catch (err) {
       next(err);
@@ -103,7 +121,7 @@ export function createApp(): Express {
         return;
       }
       const { lat, lon, standard, name, admin1, country, source } = parsed.data;
-      const snapshot = await getEnvironmentalSnapshot(
+      const snapshot = await envProvider.getEnvironmentalSnapshot(
         {
           name: name ?? `${lat.toFixed(2)}, ${lon.toFixed(2)}`,
           admin1,
@@ -114,6 +132,7 @@ export function createApp(): Express {
         },
         standard
       );
+      res.setHeader('Cache-Control', 'private, max-age=120');
       res.json(snapshot);
     } catch (err) {
       next(err);
@@ -130,7 +149,7 @@ export function createApp(): Express {
         });
         return;
       }
-      const snapshot = await getEnvironmentalSnapshot(
+      const snapshot = await envProvider.getEnvironmentalSnapshot(
         {
           name: parsed.data.locationName,
           latitude: parsed.data.lat,
@@ -139,7 +158,7 @@ export function createApp(): Express {
         },
         parsed.data.standard
       );
-      const briefing = await geminiAiService.generateBriefing(snapshot, parsed.data.profile);
+      const briefing = await aiProvider.generateBriefing(snapshot, parsed.data.profile);
       res.json(briefing);
     } catch (err) {
       next(err);
@@ -156,7 +175,7 @@ export function createApp(): Express {
         });
         return;
       }
-      const snapshot = await getEnvironmentalSnapshot(
+      const snapshot = await envProvider.getEnvironmentalSnapshot(
         {
           name: parsed.data.locationName,
           latitude: parsed.data.lat,
@@ -165,7 +184,7 @@ export function createApp(): Express {
         },
         parsed.data.standard
       );
-      const reply = await geminiAiService.answerQuestion(
+      const reply = await aiProvider.answerQuestion(
         parsed.data.question,
         snapshot,
         parsed.data.profile
@@ -186,7 +205,7 @@ export function createApp(): Express {
         });
         return;
       }
-      const snapshot = await getEnvironmentalSnapshot(
+      const snapshot = await envProvider.getEnvironmentalSnapshot(
         {
           name: parsed.data.locationName,
           latitude: parsed.data.lat,
@@ -195,7 +214,7 @@ export function createApp(): Express {
         },
         parsed.data.standard
       );
-      const result = await geminiAiService.generateQuickTip(snapshot);
+      const result = await aiProvider.generateQuickTip(snapshot);
       res.json(result);
     } catch (err) {
       next(err);
@@ -215,7 +234,7 @@ export function createApp(): Express {
           });
           return;
         }
-        const result = await geminiAiService.findNearbyPlaces(
+        const result = await aiProvider.findNearbyPlaces(
           parsed.data.lat,
           parsed.data.lon,
           parsed.data.locationName,
@@ -232,6 +251,7 @@ export function createApp(): Express {
     try {
       const sessionId = extractSessionId(req);
       const posts = await listCommunityPosts(sessionId);
+      res.setHeader('Cache-Control', 'no-store');
       res.json({ posts });
     } catch (err) {
       next(err);
@@ -332,8 +352,14 @@ export function createApp(): Express {
     }
   });
 
-  // Centralized error handler — never expose internal stack traces or secrets
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({
+        error: 'Request payload exceeds the 64 KB limit.',
+        code: 'PAYLOAD_TOO_LARGE',
+      });
+      return;
+    }
     if (err instanceof AiServiceError) {
       res.status(err.statusCode).json({
         error: err.message,

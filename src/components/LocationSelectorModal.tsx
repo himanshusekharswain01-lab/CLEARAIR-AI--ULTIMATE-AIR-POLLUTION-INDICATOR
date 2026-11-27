@@ -1,5 +1,5 @@
 import { MapPin, Navigation, Search, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LocationDescriptor } from '../domain/types.ts';
 import { searchLocationsApi, type LocationSearchOption } from '../services/apiClient.ts';
 
@@ -34,6 +34,31 @@ export function LocationSelectorModal({
   const [searching, setSearching] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const focusTimer = setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 10);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      previousFocusRef.current?.focus?.();
+    };
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -98,6 +123,10 @@ export function LocationSelectorModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="location-modal-title"
+      aria-describedby="location-modal-desc"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
@@ -105,22 +134,21 @@ export function LocationSelectorModal({
             <h2 id="location-modal-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               Select Monitoring Location
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Currently viewing: {currentLocation.name}
+            <p id="location-modal-desc" className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Currently viewing: {currentLocation.name}. Press Escape to close.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close location selector"
-            className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-teal-600"
+            className="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-teal-600"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
-          {/* Manual search */}
           <div className="space-y-2">
             <label htmlFor="city-search-input" className="block text-sm font-medium text-slate-700 dark:text-slate-200">
               Search by city or region
@@ -128,6 +156,7 @@ export function LocationSelectorModal({
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                ref={searchInputRef}
                 id="city-search-input"
                 type="text"
                 value={query}
@@ -138,7 +167,9 @@ export function LocationSelectorModal({
             </div>
 
             {searching && (
-              <p className="text-xs text-slate-500 dark:text-slate-400">Searching locations...</p>
+              <p aria-live="polite" className="text-xs text-slate-500 dark:text-slate-400">
+                Searching locations...
+              </p>
             )}
             {errorMsg && (
               <p role="alert" className="text-xs text-red-700 dark:text-red-400">
@@ -163,7 +194,7 @@ export function LocationSelectorModal({
                         });
                         onClose();
                       }}
-                      className="w-full text-left px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/70 flex items-center justify-between gap-3 text-sm"
+                      className="w-full text-left px-4 py-2.5 min-h-[44px] hover:bg-slate-50 dark:hover:bg-slate-800/70 flex items-center justify-between gap-3 text-sm focus-visible:outline-2 focus-visible:outline-teal-600"
                     >
                       <span className="font-medium text-slate-900 dark:text-slate-100">
                         {item.name}
@@ -183,27 +214,24 @@ export function LocationSelectorModal({
             )}
           </div>
 
-          {/* Optional Geolocation with clear privacy notice */}
           <div className="border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2.5 bg-slate-50 dark:bg-slate-950/50">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                  Optional Device Location
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                  Coordinates are sent only to fetch local air quality and weather, rounded to ~100m, and never published to community posts.
-                </p>
-              </div>
+            <div>
+              <h3 className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                Optional Device Location
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                Coordinates are sent only to fetch local air quality and weather, rounded to ~100m, and never published to community posts.
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={handleUseBrowserLocation}
                 disabled={locatingGps}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-60 transition-colors"
+                className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-60 transition-colors focus-visible:outline-2 focus-visible:outline-teal-600"
               >
-                <Navigation className="w-3.5 h-3.5" />
-                {locatingGps ? 'Locating...' : 'Use Current Device Location'}
+                <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{locatingGps ? 'Locating...' : 'Use Current Device Location'}</span>
               </button>
               {geolocationGranted && (
                 <button
@@ -212,15 +240,14 @@ export function LocationSelectorModal({
                     onRevokeGeolocation();
                     onClose();
                   }}
-                  className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-teal-600"
                 >
-                  Clear Device Location & Switch to Manual
+                  Clear Device Location &amp; Switch to Manual
                 </button>
               )}
             </div>
           </div>
 
-          {/* Quick regional presets */}
           <div className="space-y-2">
             <h3 className="text-xs font-medium text-slate-500 dark:text-slate-400">
               Quick Reference Cities
@@ -234,9 +261,9 @@ export function LocationSelectorModal({
                     onSelectLocation(city);
                     onClose();
                   }}
-                  className="flex items-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 hover:border-teal-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left"
+                  className="flex items-center gap-2 px-3 py-2 min-h-[40px] text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 hover:border-teal-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left focus-visible:outline-2 focus-visible:outline-teal-600"
                 >
-                  <MapPin className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                  <MapPin className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" aria-hidden="true" />
                   <span className="truncate">{city.name}</span>
                 </button>
               ))}

@@ -1,4 +1,6 @@
+import { Table2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { buildChartGeometry } from '../domain/chartUtils.ts';
 import type { HistoricalSeriesPoint } from '../domain/types.ts';
 
 interface AqiTrendChartProps {
@@ -19,73 +21,20 @@ export function AqiTrendChart({
   strokeColor = '#0f766e',
 }: AqiTrendChartProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [showTable, setShowTable] = useState(false);
 
-  const chartData = useMemo(() => {
-    const values = points.map((p) => p[metric]);
-    const validVals = values.filter((v): v is number => v !== null && Number.isFinite(v));
-    const missingCount = values.length - validVals.length;
-    const minVal = validVals.length ? Math.min(...validVals) : 0;
-    const maxVal = validVals.length ? Math.max(...validVals) : 100;
-    const yMax = Math.max(10, Math.ceil(maxVal * 1.15));
-    const yMin = Math.max(0, Math.floor(minVal * 0.85));
+  const chartData = useMemo(
+    () => buildChartGeometry(points, metric),
+    [points, metric]
+  );
 
-    const width = 760;
-    const height = 220;
-    const padLeft = 48;
-    const padRight = 16;
-    const padTop = 18;
-    const padBottom = 34;
-    const plotW = width - padLeft - padRight;
-    const plotH = height - padTop - padBottom;
-
-    // Build discrete continuous segments — NEVER connect across null gaps
-    const segments: string[] = [];
-    let currentSegment: string[] = [];
-
-    const coords = points.map((pt, idx) => {
-      const x =
-        points.length <= 1
-          ? padLeft + plotW / 2
-          : padLeft + (idx / (points.length - 1)) * plotW;
-      const val = pt[metric];
-      if (val === null || !Number.isFinite(val)) {
-        if (currentSegment.length > 0) {
-          segments.push(currentSegment.join(' '));
-          currentSegment = [];
-        }
-        return { x, y: null, val: null, timestamp: pt.timestamp };
-      }
-      const ratio = yMax === yMin ? 0.5 : (val - yMin) / (yMax - yMin);
-      const y = padTop + plotH - ratio * plotH;
-      currentSegment.push(`${currentSegment.length === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`);
-      return { x, y, val, timestamp: pt.timestamp };
-    });
-
-    if (currentSegment.length > 0) {
-      segments.push(currentSegment.join(' '));
-    }
-
-    return {
-      width,
-      height,
-      padLeft,
-      padRight,
-      padTop,
-      padBottom,
-      plotW,
-      plotH,
-      yMin,
-      yMax,
-      segments,
-      coords,
-      validCount: validVals.length,
-      missingCount,
-      avgVal:
-        validVals.length > 0
-          ? Math.round((validVals.reduce((a, b) => a + b, 0) / validVals.length) * 10) / 10
-          : null,
-    };
-  }, [points, metric]);
+  const validIndices = useMemo(
+    () =>
+      chartData.coords
+        .map((pt, idx) => (pt.val !== null ? idx : -1))
+        .filter((idx) => idx !== -1),
+    [chartData.coords]
+  );
 
   const activePoint =
     selectedIndex !== null && chartData.coords[selectedIndex]
@@ -103,24 +52,59 @@ export function AqiTrendChart({
     });
   };
 
+  const handleChartKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (validIndices.length === 0) return;
+    const currentPos =
+      selectedIndex !== null ? validIndices.indexOf(selectedIndex) : -1;
+
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const nextPos = currentPos < validIndices.length - 1 ? currentPos + 1 : 0;
+      setSelectedIndex(validIndices[nextPos]);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prevPos = currentPos > 0 ? currentPos - 1 : validIndices.length - 1;
+      setSelectedIndex(validIndices[prevPos]);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setSelectedIndex(validIndices[0]);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setSelectedIndex(validIndices[validIndices.length - 1]);
+    }
+  };
+
   return (
     <div className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl p-5 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>
         </div>
-        <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300 font-mono tabular-nums">
-          <span>
-            Mean: {chartData.avgVal !== null ? `${chartData.avgVal} ${unit}` : 'N/A'}
-          </span>
-          {chartData.missingCount > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="text-amber-700 dark:text-amber-400">
-                {chartData.missingCount} missing intervals (gaps shown)
-              </span>
-            </>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300 font-mono tabular-nums">
+            <span>
+              Mean: {chartData.avgVal !== null ? `${chartData.avgVal} ${unit}` : 'N/A'}
+            </span>
+            {chartData.missingCount > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-700 dark:text-amber-400">
+                  {chartData.missingCount} missing intervals (gaps shown)
+                </span>
+              </>
+            )}
+          </div>
+          {points.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowTable((prev) => !prev)}
+              aria-expanded={showTable}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-teal-600"
+            >
+              <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{showTable ? 'View Chart' : 'Data Table'}</span>
+            </button>
           )}
         </div>
       </div>
@@ -129,9 +113,49 @@ export function AqiTrendChart({
         <div className="h-44 flex items-center justify-center border border-dashed border-slate-200 dark:border-slate-800 rounded-lg text-sm text-slate-500 dark:text-slate-400">
           No observations available for this time window.
         </div>
+      ) : showTable ? (
+        <div className="max-h-64 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-lg">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+              <tr>
+                <th scope="col" className="py-2 px-3 font-medium">Timestamp</th>
+                <th scope="col" className="py-2 px-3 font-medium text-right">
+                  {metric.toUpperCase()} ({unit})
+                </th>
+                <th scope="col" className="py-2 px-3 font-medium">Type</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {points.map((pt) => (
+                <tr key={pt.timestamp}>
+                  <td className="py-2 px-3 font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                    {formatTime(pt.timestamp)}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                    {pt[metric] !== null ? `${pt[metric]!.toFixed(1)}` : 'Missing'}
+                  </td>
+                  <td className="py-2 px-3 text-slate-500 dark:text-slate-400">
+                    {pt.observationType === 'forecast' ? 'Forecast' : 'Modeled Analysis'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <div className="space-y-2">
-          <div className="w-full overflow-x-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={`${title}. Use Left and Right arrow keys to step through ${chartData.validCount} observations, or switch to Data Table.`}
+            onKeyDown={handleChartKeyDown}
+            onFocus={() => {
+              if (selectedIndex === null && validIndices.length > 0) {
+                setSelectedIndex(validIndices[validIndices.length - 1]);
+              }
+            }}
+            className="w-full overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-teal-600"
+          >
             <svg
               viewBox={`0 0 ${chartData.width} ${chartData.height}`}
               className="w-full min-w-[460px] h-52"
@@ -218,11 +242,14 @@ export function AqiTrendChart({
             </svg>
           </div>
 
-          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 border-t border-slate-100 dark:border-slate-800 pt-2">
+          <div
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 border-t border-slate-100 dark:border-slate-800 pt-2"
+          >
             <span>
               {activePoint && activePoint.val !== null
                 ? `Selected interval: ${formatTime(activePoint.timestamp)} — ${activePoint.val.toFixed(1)} ${unit}`
-                : 'Hover or tap any point on the curve to inspect its timestamp and value.'}
+                : 'Focus chart and use Arrow keys, or hover/tap any point to inspect its timestamp and value.'}
             </span>
             <span className="text-slate-500 dark:text-slate-400">
               Line breaks indicate missing data

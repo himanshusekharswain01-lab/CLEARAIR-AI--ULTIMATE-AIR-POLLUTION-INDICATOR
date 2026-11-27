@@ -9,12 +9,14 @@ function getSessionSecret(): string {
   return configured && configured.length >= 16 ? configured : EPHEMERAL_SESSION_SECRET;
 }
 
-export function securityHeadersMiddleware(_req: Request, res: Response, next: NextFunction): void {
+export function securityHeadersMiddleware(req: Request, res: Response, next: NextFunction): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-  // CSP tailored for React + Vite dev/prod + Google Fonts; avoids inline script execution in production
+  if (req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   res.setHeader(
     'Content-Security-Policy',
     [
@@ -24,11 +26,59 @@ export function securityHeadersMiddleware(_req: Request, res: Response, next: Ne
       "font-src 'self' https://fonts.gstatic.com data:",
       "img-src 'self' data: blob:",
       "connect-src 'self' ws: wss:",
+      "form-action 'self'",
       "object-src 'none'",
       "base-uri 'self'",
     ].join('; ')
   );
   next();
+}
+
+export function verifySameOriginWriteMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    next();
+    return;
+  }
+  const originHeader = req.headers.origin;
+  if (!originHeader) {
+    // Non-browser / same-origin curl / test requests without Origin header are permitted
+    next();
+    return;
+  }
+  try {
+    const originHost = new URL(originHeader).host;
+    const expectedHost =
+      (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() ||
+      req.headers.host;
+
+    const appUrl = process.env.APP_URL?.trim();
+    let appUrlHost: string | null = null;
+    if (appUrl && appUrl !== 'MY_APP_URL') {
+      try {
+        appUrlHost = new URL(appUrl).host;
+      } catch {
+        appUrlHost = null;
+      }
+    }
+
+    if (originHost === expectedHost || (appUrlHost && originHost === appUrlHost)) {
+      next();
+      return;
+    }
+    res.status(403).json({
+      error: 'Cross-origin write request rejected.',
+      code: 'ORIGIN_MISMATCH',
+    });
+  } catch {
+    res.status(403).json({
+      error: 'Invalid Origin header.',
+      code: 'INVALID_ORIGIN',
+    });
+  }
 }
 
 interface BucketEntry {
@@ -42,7 +92,6 @@ export function createRateLimiter(options: {
 }) {
   const buckets = new Map<string, BucketEntry>();
 
-  // Periodic cleanup to keep memory bounded
   const cleanupInterval = setInterval(() => {
     const cutoff = Date.now() - options.windowMs;
     for (const [key, entry] of buckets.entries()) {
@@ -67,7 +116,10 @@ export function createRateLimiter(options: {
     entry.timestamps = entry.timestamps.filter((t) => t > cutoff);
 
     res.setHeader('X-RateLimit-Limit', String(options.maxRequests));
-    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, options.maxRequests - entry.timestamps.length)));
+    res.setHeader(
+      'X-RateLimit-Remaining',
+      String(Math.max(0, options.maxRequests - entry.timestamps.length))
+    );
 
     if (entry.timestamps.length >= options.maxRequests) {
       const retryAfterSec = Math.ceil((entry.timestamps[0] + options.windowMs - now) / 1000);
@@ -104,6 +156,15 @@ export function assertAllowedUpstreamUrl(rawUrl: string): URL {
   return parsed;
 }
 
+export function isSafeExternalHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function resolveConfinedPath(baseDir: string, relativeTarget: string): string {
   const resolvedBase = path.resolve(baseDir);
   const resolvedTarget = path.resolve(resolvedBase, relativeTarget);
@@ -116,10 +177,6 @@ export function resolveConfinedPath(baseDir: string, relativeTarget: string): st
   return resolvedTarget;
 }
 
-/**
- * Strip ASCII control chars, HTML angle brackets, and obvious prompt-delimiter overrides
- * from untrusted user text before storage or prompt embedding.
- */
 export function sanitizeUntrustedText(input: string, maxLength = 600): string {
   return input
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
@@ -174,4 +231,22 @@ export function computeOwnerHash(sessionId: string, postId: string): string {
     .createHmac('sha256', getSessionSecret())
     .update(`${sessionId}:${postId}`)
     .digest('hex');
+}
+
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

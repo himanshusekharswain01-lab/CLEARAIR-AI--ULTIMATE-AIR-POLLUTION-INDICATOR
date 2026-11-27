@@ -16,6 +16,123 @@ export interface IndoorVentilationAdvice {
   dataBoundaryNote: string;
 }
 
+export interface CleanestWindowAnalysis {
+  available: boolean;
+  windowStartIso: string | null;
+  windowEndIso: string | null;
+  meanForecastAqi: number | null;
+  peakForecastAqi: number | null;
+  summary: string;
+}
+
+export interface SmogDispersionAssessment {
+  stagnationRisk: 'low' | 'moderate' | 'high' | 'unknown';
+  headline: string;
+  explanation: string;
+}
+
+export function findCleanestExposureWindow(
+  snapshot: EnvironmentalSnapshot
+): CleanestWindowAnalysis {
+  const next24 = snapshot.forecast.slice(0, 24);
+  if (next24.length < 3) {
+    return {
+      available: false,
+      windowStartIso: null,
+      windowEndIso: null,
+      meanForecastAqi: null,
+      peakForecastAqi: null,
+      summary: 'Insufficient 24-hour forecast points to identify an optimal outdoor window.',
+    };
+  }
+
+  let bestAvg = Number.POSITIVE_INFINITY;
+  let bestStartIdx = -1;
+  let peakAqi = -1;
+
+  for (const pt of next24) {
+    if (pt.aqi !== null && pt.aqi > peakAqi) {
+      peakAqi = pt.aqi;
+    }
+  }
+
+  for (let i = 0; i <= next24.length - 3; i += 1) {
+    const a = next24[i].aqi;
+    const b = next24[i + 1].aqi;
+    const c = next24[i + 2].aqi;
+    if (a === null || b === null || c === null) continue;
+    const avg = (a + b + c) / 3;
+    if (avg < bestAvg) {
+      bestAvg = avg;
+      bestStartIdx = i;
+    }
+  }
+
+  if (bestStartIdx === -1 || !Number.isFinite(bestAvg)) {
+    return {
+      available: false,
+      windowStartIso: null,
+      windowEndIso: null,
+      meanForecastAqi: null,
+      peakForecastAqi: peakAqi >= 0 ? peakAqi : null,
+      summary: 'Forecast AQI intervals contain missing values; cannot compute cleanest 3-hour window.',
+    };
+  }
+
+  const startIso = next24[bestStartIdx].timestamp;
+  const endIso = next24[bestStartIdx + 2].timestamp;
+  const meanAqi = Math.round(bestAvg);
+
+  return {
+    available: true,
+    windowStartIso: startIso,
+    windowEndIso: endIso,
+    meanForecastAqi: meanAqi,
+    peakForecastAqi: peakAqi >= 0 ? peakAqi : null,
+    summary: `Lowest forecast 3-hour ${snapshot.aqiResult.standardName} average is ~${meanAqi} AQI${
+      peakAqi >= 0 ? ` (vs. 24h forecast peak ~${peakAqi})` : ''
+    }. Forecast carries model uncertainty.`,
+  };
+}
+
+export function assessSmogDispersion(snapshot: EnvironmentalSnapshot): SmogDispersionAssessment {
+  const wind = snapshot.weather.windSpeedKmh;
+  const humidity = snapshot.weather.humidityPercent;
+  const pm25 = snapshot.pollutants.pm25.value;
+
+  if (wind === null || pm25 === null) {
+    return {
+      stagnationRisk: 'unknown',
+      headline: 'Dispersion conditions unavailable',
+      explanation: 'Wind speed or particulate observations are missing for dispersion analysis.',
+    };
+  }
+
+  if (wind < 8 && pm25 > 35.4 && (humidity === null || humidity >= 65)) {
+    return {
+      stagnationRisk: 'high',
+      headline: 'Weak atmospheric dispersion (winter smog trapping pattern)',
+      explanation: `Light winds (${wind.toFixed(1)} km/h)${
+        humidity !== null ? ` and ${humidity}% humidity` : ''
+      } limit vertical mixing and allow fine particulates (${pm25.toFixed(1)} µg/m³) to accumulate near ground level.`,
+    };
+  }
+
+  if (wind < 14 && pm25 > 12) {
+    return {
+      stagnationRisk: 'moderate',
+      headline: 'Moderate atmospheric dispersion',
+      explanation: `Wind speed (${wind.toFixed(1)} km/h) provides partial mixing, though emissions near busy roads may linger.`,
+    };
+  }
+
+  return {
+    stagnationRisk: 'low',
+    headline: 'Active atmospheric dispersion',
+    explanation: `Current wind (${wind.toFixed(1)} km/h) supports dilution of ground-level urban emissions.`,
+  };
+}
+
 export function evaluateIndoorVentilation(
   snapshot: EnvironmentalSnapshot,
   profile: HouseholdProfile
@@ -132,7 +249,6 @@ export function buildDeterministicDailyActions(
 
   const severity = snapshot.aqiResult.severityLevel ?? 1;
 
-  // 1. Routine / School / Work / Outdoor exercise guidance
   if (severity >= 4) {
     items.push({
       title: 'Shift vigorous outdoor routines indoors today',
@@ -171,7 +287,6 @@ export function buildDeterministicDailyActions(
     });
   }
 
-  // 2. Indoor ventilation action
   items.push({
     title: indoor.headline,
     recommendation: indoor.rationale,
@@ -183,7 +298,6 @@ export function buildDeterministicDailyActions(
     classification: 'calculated_estimate',
   });
 
-  // 3. Commute & exposure awareness
   items.push({
     title: 'Align commute choices with both exposure and emissions',
     recommendation:
@@ -192,7 +306,7 @@ export function buildDeterministicDailyActions(
         : 'Prefer public transit, walking, or cycling along low-traffic corridors where safe.',
     reason: 'Active travel reduces tailpipe emissions, though roadside breathing exposure increases near congested traffic during smog episodes.',
     supportingData: `Current commute preference: ${profile.commuteMode.replace(/_/g, ' ')} · AQI: ${aqi}.`,
-    suggestedAction: 'Compare emissions and corridor exposure in the Travel & Impact tab before departing.',
+    suggestedAction: 'Compare emissions and corridor exposure in the Travel tab before departing.',
     expectedBenefit: 'Helps balance individual exposure management with lower transport emissions.',
     limitations: 'Emission savings are deterministic estimates and do not directly alter local AQI on their own.',
     classification: 'general_educational_guidance',

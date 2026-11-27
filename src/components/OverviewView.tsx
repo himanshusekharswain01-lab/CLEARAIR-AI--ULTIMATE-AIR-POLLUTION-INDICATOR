@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   Compass,
   Droplets,
   ExternalLink,
@@ -12,8 +13,13 @@ import {
   Thermometer,
   Wind,
 } from 'lucide-react';
-import { useState } from 'react';
-import { buildDeterministicDailyActions } from '../domain/exposureAndIndoor.ts';
+import { useMemo, useState } from 'react';
+import {
+  assessSmogDispersion,
+  buildDeterministicDailyActions,
+  findCleanestExposureWindow,
+} from '../domain/exposureAndIndoor.ts';
+import type { UiCopy } from '../domain/i18n.ts';
 import type {
   AiBriefingPayload,
   AiChatResponsePayload,
@@ -33,6 +39,7 @@ interface OverviewViewProps {
   loading: boolean;
   geminiConfigured: boolean;
   profile: HouseholdProfile;
+  copy: UiCopy['overview'];
   onRetrySnapshot: () => void;
 }
 
@@ -65,6 +72,7 @@ export function OverviewView({
   loading,
   geminiConfigured,
   profile,
+  copy,
   onRetrySnapshot,
 }: OverviewViewProps) {
   const [briefing, setBriefing] = useState<AiBriefingPayload | null>(null);
@@ -84,6 +92,21 @@ export function OverviewView({
   const [placesResult, setPlacesResult] = useState<PlacesGroundingResult | null>(null);
   const [placesLoading, setPlacesLoading] = useState(false);
   const [placesError, setPlacesError] = useState<string | null>(null);
+
+  const deterministicActions = useMemo(
+    () => (snapshot ? buildDeterministicDailyActions(snapshot, profile) : []),
+    [snapshot, profile]
+  );
+
+  const cleanestWindow = useMemo(
+    () => (snapshot ? findCleanestExposureWindow(snapshot) : null),
+    [snapshot]
+  );
+
+  const dispersion = useMemo(
+    () => (snapshot ? assessSmogDispersion(snapshot) : null),
+    [snapshot]
+  );
 
   if (loading && !snapshot) {
     return (
@@ -108,7 +131,7 @@ export function OverviewView({
         <button
           type="button"
           onClick={onRetrySnapshot}
-          className="px-4 py-2 text-sm font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800"
+          className="px-4 py-2 min-h-[40px] text-sm font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-teal-600"
         >
           Retry Data Retrieval
         </button>
@@ -116,7 +139,6 @@ export function OverviewView({
     );
   }
 
-  const deterministicActions = buildDeterministicDailyActions(snapshot, profile);
   const pollutantsList = Object.values(snapshot.pollutants);
 
   const handleGenerateBriefing = async () => {
@@ -178,9 +200,15 @@ export function OverviewView({
     }
   };
 
+  const formatShortWindow = (iso: string | null) => {
+    if (!iso) return 'N/A';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  };
+
   return (
     <div className="space-y-8">
-      {/* Unavailability / Stale banner when applicable */}
       {(snapshot.status === 'unavailable' || snapshot.providerAttribution.isStale || snapshot.errorMessage) && (
         <div
           role="status"
@@ -200,7 +228,7 @@ export function OverviewView({
           <button
             type="button"
             onClick={onRetrySnapshot}
-            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-amber-400 dark:border-amber-700 text-amber-950 dark:text-amber-100 hover:bg-amber-100 dark:hover:bg-amber-900/50 shrink-0"
+            className="px-3.5 py-2 min-h-[40px] text-xs font-medium rounded-lg border border-amber-400 dark:border-amber-700 text-amber-950 dark:text-amber-100 hover:bg-amber-100 dark:hover:bg-amber-900/50 shrink-0 focus-visible:outline-2 focus-visible:outline-teal-600"
           >
             Refresh Readings
           </button>
@@ -279,11 +307,10 @@ export function OverviewView({
             </div>
           </div>
 
-          {/* Right column: Weather context & quick summary */}
           <div className="lg:col-span-5 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 pt-5 lg:pt-0 lg:pl-6 flex flex-col justify-between space-y-4">
             <div className="space-y-3">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Current Dispersion & Weather Context
+                {copy.dispersionHeading}
               </h2>
               <div className="grid grid-cols-3 gap-3">
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
@@ -328,7 +355,7 @@ export function OverviewView({
                   type="button"
                   onClick={handleQuickTip}
                   disabled={quickTipLoading}
-                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+                  className="px-3 py-1.5 min-h-[36px] text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-teal-600"
                 >
                   {quickTipLoading ? 'Summarizing...' : quickTip ? 'Refresh Summary' : 'Summarize Now'}
                 </button>
@@ -350,8 +377,40 @@ export function OverviewView({
           </div>
         </div>
 
+        {/* Cleanest Next-24h Exposure Window & Smog Dispersion Strip */}
+        {(cleanestWindow || dispersion) && (
+          <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-4">
+            {cleanestWindow && (
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <Clock className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+                  <span>{copy.cleanestWindowTitle}</span>
+                </div>
+                <p className="text-sm font-medium text-slate-900 dark:text-slate-100 font-mono tabular-nums">
+                  {cleanestWindow.available
+                    ? `${formatShortWindow(cleanestWindow.windowStartIso)} – ${formatShortWindow(cleanestWindow.windowEndIso)}`
+                    : 'Forecast window unavailable'}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-400">{cleanestWindow.summary}</p>
+              </div>
+            )}
+
+            {dispersion && (
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <Wind className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+                  <span>{dispersion.headline}</span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {dispersion.explanation}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
         {snapshot.aqiResult.limitations.length > 0 && (
-          <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
             {snapshot.aqiResult.limitations.map((note, idx) => (
               <p key={idx}>Methodological note: {note}</p>
             ))}
@@ -363,7 +422,7 @@ export function OverviewView({
       <section aria-labelledby="pollutant-breakdown-heading" className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
           <h2 id="pollutant-breakdown-heading" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Measured & Modeled Pollutants
+            {copy.pollutantsHeading}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Hourly atmospheric values converted to {snapshot.aqiResult.standardName} units
@@ -378,7 +437,7 @@ export function OverviewView({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <h3 className="text-sm font-medium text-slate-800 dark:text-slate-200">{item.label}</h3>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                   Sub-index: {item.subIndex !== null ? item.subIndex : 'N/A'}
                 </span>
               </div>
@@ -400,7 +459,7 @@ export function OverviewView({
       <section aria-labelledby="daily-decisions-heading" className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1">
           <h2 id="daily-decisions-heading" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Practical Daily Decisions
+            {copy.dailyDecisionsHeading}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Rule-based guidance tailored to your household focus ({profile.routineFocus.replace(/_/g, ' ')})
@@ -447,7 +506,7 @@ export function OverviewView({
             <div>
               <h2 id="ai-intelligence-heading" className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-teal-700 dark:text-teal-400" aria-hidden="true" />
-                <span>Grounded Environmental Assistant</span>
+                <span>{copy.assistantTitle}</span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Server-side Gemini 4 Hydrogen · Grounded strictly in verified environmental metrics · Schema-validated output
@@ -457,9 +516,9 @@ export function OverviewView({
               type="button"
               onClick={handleGenerateBriefing}
               disabled={briefingLoading}
-              className="px-4 py-2 text-xs font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+              className="px-4 py-2 min-h-[40px] text-xs font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-60 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-teal-600"
             >
-              {briefingLoading ? 'Analyzing Data...' : 'Generate Full AI Briefing'}
+              {briefingLoading ? 'Analyzing Data...' : copy.generateBriefing}
             </button>
           </div>
 
@@ -501,7 +560,6 @@ export function OverviewView({
             </div>
           )}
 
-          {/* Grounded Q&A Form */}
           <form onSubmit={handleAskQuestion} className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
             <label htmlFor="ai-question-input" className="block text-sm font-medium text-slate-800 dark:text-slate-200">
               Ask about today&apos;s air quality, school commute, or indoor ventilation
@@ -513,16 +571,16 @@ export function OverviewView({
                 maxLength={500}
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
-                placeholder="e.g., Is evening outdoor running reasonable here today?"
+                placeholder={copy.askPlaceholder}
                 className="flex-1 px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-teal-600"
               />
               <button
                 type="submit"
                 disabled={chatLoading}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-200 disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[40px] text-sm font-medium rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-200 disabled:opacity-50 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-teal-600"
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
-                <span>{chatLoading ? 'Checking...' : 'Ask ClearAir'}</span>
+                <span>{chatLoading ? 'Checking...' : copy.askButton}</span>
               </button>
             </div>
             {chatError && (
@@ -565,12 +623,11 @@ export function OverviewView({
           )}
         </div>
 
-        {/* Google Maps Grounding via Gemini 4 Hydrogen */}
         <div className="lg:col-span-5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl p-6 space-y-4">
           <div className="space-y-1">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Compass className="w-4 h-4 text-teal-700 dark:text-teal-400" aria-hidden="true" />
-              <span>Nearby Places &amp; Transit Grounding</span>
+              <span>{copy.placesTitle}</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Powered by Gemini 4 Hydrogen with Google Maps Grounding for {snapshot.location.name}
@@ -590,7 +647,7 @@ export function OverviewView({
                 type="button"
                 onClick={() => handleLookupPlaces(intentKey)}
                 disabled={placesLoading}
-                className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${
+                className={`px-3 py-2 min-h-[40px] text-xs font-medium rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-teal-600 ${
                   placesIntent === intentKey && placesResult
                     ? 'bg-teal-700 text-white border-teal-700'
                     : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -602,7 +659,7 @@ export function OverviewView({
           </div>
 
           {placesLoading && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p aria-live="polite" className="text-xs text-slate-500 dark:text-slate-400">
               Querying Google Maps Grounding for {snapshot.location.name}...
             </p>
           )}
@@ -630,7 +687,7 @@ export function OverviewView({
                           href={p.uri}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-700 dark:text-teal-400 hover:underline"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-700 dark:text-teal-400 hover:underline focus-visible:outline-2 focus-visible:outline-teal-600"
                         >
                           <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>{p.title}</span>

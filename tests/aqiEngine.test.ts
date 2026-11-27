@@ -7,11 +7,31 @@ import {
 } from '../src/domain/aqiEngine.ts';
 
 describe('AQI Engine — Deterministic Standards & Breakpoints', () => {
-  it('computes US EPA 2024 PM2.5 Good and Moderate boundaries accurately', () => {
+  it('computes US EPA 2024 PM2.5 Good, Moderate, and Severe boundaries accurately', () => {
     assert.equal(calculateSubIndex('pm25', 9.0, 'US_EPA'), 50);
     assert.equal(calculateSubIndex('pm25', 9.1, 'US_EPA'), 51);
     assert.equal(calculateSubIndex('pm25', 35.4, 'US_EPA'), 100);
     assert.equal(calculateSubIndex('pm25', 35.5, 'US_EPA'), 101);
+    assert.equal(calculateSubIndex('pm25', 225.5, 'US_EPA'), 301);
+    assert.equal(calculateSubIndex('pm25', 500, 'US_EPA'), 500);
+  });
+
+  it('computes all 6 pollutants under both US EPA and India CPCB standards', () => {
+    const sample = {
+      pm25: 50,
+      pm10: 120,
+      o3: 110,
+      no2: 90,
+      so2: 60,
+      co: 1500,
+    };
+    const us = computeAqiFromConcentrations(sample, 'US_EPA');
+    const inCpcb = computeAqiFromConcentrations(sample, 'INDIA_CPCB');
+
+    assert.equal(us.validPollutantsCount, 6);
+    assert.equal(inCpcb.validPollutantsCount, 6);
+    assert.ok(us.subIndices.o3 !== null && us.subIndices.no2 !== null && us.subIndices.so2 !== null && us.subIndices.co !== null);
+    assert.ok(inCpcb.subIndices.o3 !== null && inCpcb.subIndices.no2 !== null && inCpcb.subIndices.so2 !== null && inCpcb.subIndices.co !== null);
   });
 
   it('never mixes US EPA and India CPCB standards for identical PM2.5 concentrations', () => {
@@ -23,6 +43,16 @@ describe('AQI Engine — Deterministic Standards & Breakpoints', () => {
 
     assert.equal(inCpcb.category, 'Satisfactory');
     assert.ok(inCpcb.aqi !== null && inCpcb.aqi <= 100);
+  });
+
+  it('records methodological limitations for hourly snapshots and sparse pollutant data', () => {
+    const sparseCpcb = computeAqiFromConcentrations({ o3: 40 }, 'INDIA_CPCB', {
+      isHourlySnapshot: true,
+    });
+    assert.equal(sparseCpcb.limitations.length, 3);
+    assert.ok(sparseCpcb.limitations.some((l) => l.includes('hourly')));
+    assert.ok(sparseCpcb.limitations.some((l) => l.includes('1 of 6')));
+    assert.ok(sparseCpcb.limitations.some((l) => l.includes('PM2.5 or PM10')));
   });
 
   it('rejects negative, NaN, Infinite, and out-of-range concentrations cleanly', () => {

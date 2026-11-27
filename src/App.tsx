@@ -1,5 +1,6 @@
 import { MapPin, Moon, RefreshCw, Sun } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { UI_TRANSLATIONS, type LanguageCode } from './domain/i18n.ts';
 import type {
   AqiStandard,
   EnvironmentalSnapshot,
@@ -56,6 +57,7 @@ const STORAGE_KEYS = {
   profile: 'clearair.profile.v1',
   actions: 'clearair.actions.v1',
   theme: 'clearair.theme.v1',
+  lang: 'clearair.lang.v1',
 };
 
 function loadStoredJson<T>(key: string, fallback: T): T {
@@ -70,6 +72,9 @@ function loadStoredJson<T>(key: string, fallback: T): T {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [language, setLanguage] = useState<LanguageCode>(() =>
+    loadStoredJson<LanguageCode>(STORAGE_KEYS.lang, 'en')
+  );
   const [location, setLocation] = useState<LocationDescriptor>(() =>
     loadStoredJson<LocationDescriptor>(STORAGE_KEYS.location, DEFAULT_LOCATION)
   );
@@ -91,11 +96,19 @@ export default function App() {
   const [geminiConfigured, setGeminiConfigured] = useState<boolean>(true);
   const [locationModalOpen, setLocationModalOpen] = useState<boolean>(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(false);
+  const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
+
+  const copy = UI_TRANSLATIONS[language];
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
     localStorage.setItem(STORAGE_KEYS.theme, JSON.stringify(darkMode));
   }, [darkMode]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    localStorage.setItem(STORAGE_KEYS.lang, JSON.stringify(language));
+  }, [language]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.location, JSON.stringify(location));
@@ -124,6 +137,11 @@ export default function App() {
     try {
       const data = await fetchEnvironmentSnapshot(location, standard);
       setSnapshot(data);
+      setLiveAnnouncement(
+        `Updated air quality for ${data.location.name}: ${
+          data.aqiResult.aqi ?? 'unavailable'
+        } under ${data.aqiResult.standardName}, category ${data.aqiResult.category}.`
+      );
 
       if (
         notificationsEnabled &&
@@ -138,6 +156,7 @@ export default function App() {
       }
     } catch {
       setSnapshot(null);
+      setLiveAnnouncement(`Failed to load air quality data for ${location.name}.`);
     } finally {
       setLoadingSnapshot(false);
     }
@@ -169,17 +188,18 @@ export default function App() {
     resetInMemorySession();
     setLocation(DEFAULT_LOCATION);
     setStandard('US_EPA');
+    setLanguage('en');
     setProfile(DEFAULT_PROFILE);
     setActions([]);
     setNotificationsEnabled(false);
   };
 
   const navItems: Array<{ id: ActiveTab; label: string }> = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'trends', label: 'Trends & Alerts' },
-    { id: 'indoor', label: 'Indoor' },
-    { id: 'travel', label: 'Travel' },
-    { id: 'community', label: 'Community' },
+    { id: 'overview', label: copy.nav.overview },
+    { id: 'trends', label: copy.nav.trends },
+    { id: 'indoor', label: copy.nav.indoor },
+    { id: 'travel', label: copy.nav.travel },
+    { id: 'community', label: copy.nav.community },
   ];
 
   return (
@@ -189,25 +209,27 @@ export default function App() {
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:bg-teal-700 focus:text-white focus:rounded-lg"
         >
-          Skip to main content
+          {copy.actions.skipToContent}
         </a>
+
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {liveAnnouncement}
+        </div>
 
         {/* Strict 3-Zone Top Bar Contract */}
         <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-            {/* Zone 1: Single-element Brand Wordmark */}
             <a
               href="#overview"
               onClick={(e) => {
                 e.preventDefault();
                 setActiveTab('overview');
               }}
-              className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
+              className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-teal-600 rounded"
             >
               ClearAir AI
             </a>
 
-            {/* Zone 2: 5 concise single-line text navigation links */}
             <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-6">
               {navItems.map((item) => (
                 <button
@@ -215,7 +237,7 @@ export default function App() {
                   type="button"
                   onClick={() => setActiveTab(item.id)}
                   aria-current={activeTab === item.id ? 'page' : undefined}
-                  className={`py-2 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors focus-visible:outline-2 focus-visible:outline-teal-600 ${
+                  className={`py-2 min-h-[40px] text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors focus-visible:outline-2 focus-visible:outline-teal-600 ${
                     activeTab === item.id
                       ? 'border-teal-700 dark:border-teal-400 text-teal-800 dark:text-teal-300'
                       : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
@@ -226,20 +248,18 @@ export default function App() {
               ))}
             </nav>
 
-            {/* Zone 3: 1 primary action */}
             <div className="shrink-0">
               <button
                 type="button"
                 onClick={() => setLocationModalOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-teal-600"
               >
                 <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Change Location</span>
+                <span>{copy.actions.changeLocation}</span>
               </button>
             </div>
           </div>
 
-          {/* Mobile compact nav row (single scrollable strip, total sticky height stays minimal) */}
           <nav
             aria-label="Mobile navigation"
             className="md:hidden border-t border-slate-100 dark:border-slate-800 px-4 py-1.5 flex items-center gap-2 overflow-x-auto"
@@ -250,7 +270,7 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 aria-current={activeTab === item.id ? 'page' : undefined}
-                className={`px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 min-h-[40px] ${
+                className={`px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 min-h-[44px] focus-visible:outline-2 focus-visible:outline-teal-600 ${
                   activeTab === item.id
                     ? 'bg-teal-700 text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -286,7 +306,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setStandard('US_EPA')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                  aria-pressed={standard === 'US_EPA'}
+                  className={`px-2.5 py-1 min-h-[32px] text-xs font-medium rounded-md whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-teal-600 ${
                     standard === 'US_EPA'
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
                       : 'text-slate-600 dark:text-slate-300'
@@ -297,7 +318,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setStandard('INDIA_CPCB')}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                  aria-pressed={standard === 'INDIA_CPCB'}
+                  className={`px-2.5 py-1 min-h-[32px] text-xs font-medium rounded-md whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-teal-600 ${
                     standard === 'INDIA_CPCB'
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
                       : 'text-slate-600 dark:text-slate-300'
@@ -307,22 +329,53 @@ export default function App() {
                 </button>
               </div>
 
+              <div
+                role="group"
+                aria-label="Language"
+                className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLanguage('en')}
+                  aria-pressed={language === 'en'}
+                  className={`px-2.5 py-1 min-h-[32px] text-xs font-medium rounded-md whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-teal-600 ${
+                    language === 'en'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLanguage('hi')}
+                  aria-pressed={language === 'hi'}
+                  className={`px-2.5 py-1 min-h-[32px] text-xs font-medium rounded-md whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-teal-600 ${
+                    language === 'hi'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  हिंदी
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => void loadSnapshot()}
                 disabled={loadingSnapshot}
                 aria-label="Refresh environmental measurements"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-teal-600"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingSnapshot ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>Refresh</span>
+                <span>{copy.actions.refresh}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setDarkMode((d) => !d)}
                 aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-teal-600"
               >
                 {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
               </button>
@@ -338,6 +391,7 @@ export default function App() {
               loading={loadingSnapshot}
               geminiConfigured={geminiConfigured}
               profile={profile}
+              copy={copy.overview}
               onRetrySnapshot={() => void loadSnapshot()}
             />
           )}
@@ -381,15 +435,10 @@ export default function App() {
           </Suspense>
         </main>
 
-        {/* Quiet Footer */}
         <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-5 px-4 sm:px-6">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <p>
-              ClearAir AI · Environmental guidance is informational and non-diagnostic.
-            </p>
-            <p>
-              Atmospheric data via Open-Meteo (Copernicus CAMS) · Grounded AI via Gemini
-            </p>
+            <p>{copy.footer.disclaimer}</p>
+            <p>{copy.footer.attribution}</p>
           </div>
         </footer>
 
